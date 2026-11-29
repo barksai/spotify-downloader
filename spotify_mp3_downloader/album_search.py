@@ -210,7 +210,8 @@ def fetch_album_tracks(album_id: str, album_name: str, artist_name: str, cover_u
                     isrc=t_isrc,
                     cover_url=final_cover,
                     spotify_url="",
-                    playlist_name=title_album
+                    playlist_name=title_album,
+                    preview_url=t.get("preview") or None,
                 ))
 
     # Source iTunes
@@ -266,7 +267,8 @@ def fetch_album_tracks(album_id: str, album_name: str, artist_name: str, cover_u
                         isrc=t_isrc,
                         cover_url=final_cover,
                         spotify_url="",
-                        playlist_name=title_album
+                        playlist_name=title_album,
+                        preview_url=it.get("previewUrl") or None,
                     ))
 
     return SpotifyPlaylist(
@@ -279,3 +281,31 @@ def fetch_album_tracks(album_id: str, album_name: str, artist_name: str, cover_u
         is_public=True,
         tracks=tracks
     )
+
+
+def find_preview_url(artist: str = "", title: str = "", isrc: str = "") -> Optional[str]:
+    """
+    Retrouve un extrait audio de 30 s via Deezer (par ISRC, sinon par artiste + titre).
+    Les liens d'extraits Deezer expirent : on les redemande au moment de la lecture.
+    """
+    if isrc:
+        try:
+            resp = requests.get(f"https://api.deezer.com/track/isrc:{isrc}", headers=HEADERS, timeout=6)
+            if resp.status_code == 200 and resp.json().get("preview"):
+                return resp.json()["preview"]
+        except Exception as e:
+            print(f"[AlbumSearch] Extrait introuvable par ISRC {isrc}: {e}")
+
+    if not (artist or title):
+        return None
+    try:
+        query = f'artist:"{artist}" track:"{title}"' if artist and title else f"{artist} {title}".strip()
+        resp = requests.get("https://api.deezer.com/search/track", params={"q": query, "limit": 5},
+                            headers=HEADERS, timeout=6)
+        if resp.status_code == 200:
+            for item in resp.json().get("data", []):
+                if item.get("preview"):
+                    return item["preview"]
+    except Exception as e:
+        print(f"[AlbumSearch] Extrait introuvable pour {artist} - {title}: {e}")
+    return None

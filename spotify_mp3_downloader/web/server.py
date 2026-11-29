@@ -24,7 +24,8 @@ from ..config import (
     MAX_THREADS_LIMIT, get_music_root,
 )
 from ..spotify_client import spotify_manager, SpotifyTrack
-from ..album_search import search_albums, fetch_album_tracks
+from ..album_search import search_albums, fetch_album_tracks, find_preview_url
+from ..library_index import check_library
 from ..queue_manager import queue_manager, DownloadTask
 from ..file_manager import preview_template
 from . import auth
@@ -109,7 +110,8 @@ def track_to_dict(t: SpotifyTrack, fallback_album_artist: str) -> Dict[str, Any]
         "disc_total": t.disc_total,
         "total_tracks": t.total_tracks,
         "isrc": t.isrc,
-        "cover_url": t.cover_url
+        "cover_url": t.cover_url,
+        "preview_url": t.preview_url
     }
 
 
@@ -360,6 +362,9 @@ async def get_system_info():
 async def api_search(q: str = Query(..., description="Terme de recherche", max_length=200)):
     """Recherche d'albums via Deezer et iTunes (100% gratuit, sans clé)."""
     results = await asyncio.to_thread(search_albums, q, 15)
+    library = await asyncio.to_thread(
+        check_library, resolve_download_dir(), [(p.owner, p.name) for p in results]
+    )
     return [
         {
             "id": p.id,
@@ -369,10 +374,26 @@ async def api_search(q: str = Query(..., description="Terme de recherche", max_l
             "cover_url": p.cover_url,
             "description": p.description,
             "popularity": p.popularity,
-            "rating": p.rating
+            "rating": p.rating,
+            "library": lib
         }
-        for p in results
+        for p, lib in zip(results, library)
     ]
+
+
+@app.get("/api/preview")
+async def api_preview(
+    artist: str = Query("", max_length=200),
+    title: str = Query("", max_length=300),
+    isrc: str = Query("", max_length=20),
+):
+    """Retrouve un extrait audio de 30 s (Deezer) pour l'écoute avant téléchargement."""
+    if not (artist or title or isrc):
+        raise HTTPException(status_code=400, detail="Artiste, titre ou ISRC requis.")
+    url = await asyncio.to_thread(find_preview_url, artist, title, isrc)
+    if not url:
+        raise HTTPException(status_code=404, detail="Aucun extrait disponible pour ce titre.")
+    return {"preview_url": url}
 
 
 @app.get("/api/album/{album_id}")
@@ -384,7 +405,9 @@ async def api_get_album_details(
 ):
     """Récupère la liste complète des morceaux d'un album avec durées et numéros de piste."""
     album = await asyncio.to_thread(fetch_album_tracks, album_id, name, artist, cover_url)
-    return playlist_to_dict(album)
+    data = playlist_to_dict(album)
+    data["library"] = (await asyncio.to_thread(check_library, resolve_download_dir(), [(album.owner, album.name)]))[0]
+    return data
 
 
 @app.post("/api/spotify/resolve")
@@ -398,7 +421,9 @@ async def api_resolve_spotify_url(payload: ResolveIn):
         playlist = await asyncio.to_thread(spotify_manager.fetch_by_url, url)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return playlist_to_dict(playlist)
+    data = playlist_to_dict(playlist)
+    data["library"] = (await asyncio.to_thread(check_library, resolve_download_dir(), [(playlist.owner, playlist.name)]))[0]
+    return data
 
 
 # =========================================================================

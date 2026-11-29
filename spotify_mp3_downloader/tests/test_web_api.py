@@ -144,6 +144,40 @@ def test_api_search_albums(client, monkeypatch):
     assert albums[0]["name"] == "Discovery"
     assert albums[0]["rating"] == 5.0
     assert albums[0]["popularity"] == 250000
+    assert albums[0]["library"]["artist_folder"] is None
+
+
+def test_api_search_flags_library_duplicates(client, monkeypatch):
+    album_dir = MUSIC_DIR / "Daft Punk" / "Discovery"
+    album_dir.mkdir(parents=True, exist_ok=True)
+    (album_dir / "01 - One More Time.mp3").write_bytes(b"ID3")
+    (MUSIC_DIR / "Daft Punk" / "Homework").mkdir(exist_ok=True)
+
+    fake = [
+        SpotifyPlaylist(id="deezer_1", name="Discovery (Remastered)", description="", owner="daft punk",
+                        total_tracks=14, cover_url=None, is_public=True),
+        SpotifyPlaylist(id="deezer_2", name="Random Access Memories", description="", owner="Daft Punk",
+                        total_tracks=13, cover_url=None, is_public=True),
+        SpotifyPlaylist(id="deezer_3", name="Nevermind", description="", owner="Nirvana",
+                        total_tracks=12, cover_url=None, is_public=True),
+    ]
+    monkeypatch.setattr(server, "search_albums", lambda q, limit: fake)
+
+    libs = [a["library"] for a in client.get("/api/search?q=daft").json()]
+    assert libs[0]["artist_folder"] == "Daft Punk"
+    assert libs[0]["album_folder"] == "Daft Punk/Discovery"
+    assert libs[0]["album_track_count"] == 1
+    assert libs[1]["artist_folder"] == "Daft Punk"
+    assert libs[1]["artist_album_count"] == 2
+    assert libs[1]["album_folder"] is None
+    assert libs[2]["artist_folder"] is None
+
+
+def test_api_preview(client, monkeypatch):
+    monkeypatch.setattr(server, "find_preview_url", lambda a, t, i: "https://cdn/x.mp3" if t == "Ok" else None)
+    assert client.get("/api/preview", params={"artist": "A", "title": "Ok"}).json() == {"preview_url": "https://cdn/x.mp3"}
+    assert client.get("/api/preview", params={"artist": "A", "title": "Non"}).status_code == 404
+    assert client.get("/api/preview").status_code == 400
 
 
 # -------------------------------------------------------------------------

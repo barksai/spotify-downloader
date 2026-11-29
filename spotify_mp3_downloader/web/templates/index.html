@@ -36,7 +36,7 @@
         <section id="tab-search" class="tab-pane active">
             <div class="hero-banner">
                 <h1>Téléchargement d'Albums & Playlists</h1>
-                <p>Recherchez n'importe quel album ou collez un lien Spotify pour télécharger directement sur le serveur en MP3 320 kbps avec pochette et tags ID3 complets.</p>
+                <p>Recherchez n'importe quel album ou collez un lien Spotify, écoutez-en des extraits, puis téléchargez directement sur le serveur en MP3 320 kbps avec pochette et tags ID3 complets.</p>
             </div>
 
             <!-- Sélecteur de mode -->
@@ -116,6 +116,11 @@
                     <p id="library-current-dir" style="color: var(--accent); font-size: 0.8rem; margin-top: 4px; font-family: monospace;"></p>
                 </div>
                 <button class="btn-secondary" onclick="loadServerLibrary()">🔄 Actualiser</button>
+            </div>
+
+            <div class="library-toolbar">
+                <input id="library-filter" type="search" class="search-input" placeholder="Filtrer par artiste ou album..." oninput="renderLibraryTree()">
+                <span id="library-summary" class="tree-meta"></span>
             </div>
 
             <div id="library-container">
@@ -284,6 +289,8 @@
                 </div>
                 <button class="btn-secondary" style="padding: 6px 10px;" onclick="closeModal()">✕</button>
             </div>
+
+            <div id="modal-library-warning" class="modal-library-warning" style="display: none;"></div>
 
             <div style="padding: 10px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
                 <div>
