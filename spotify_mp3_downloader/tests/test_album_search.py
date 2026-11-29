@@ -4,7 +4,9 @@ Tests unitaires pour le moteur de recherche d'albums (réseau simulé : aucun ap
 import pytest
 
 from spotify_mp3_downloader import album_search
-from spotify_mp3_downloader.album_search import search_albums, fetch_album_tracks, popularity_to_rating
+from spotify_mp3_downloader.album_search import (
+    search_albums, fetch_album_tracks, popularity_to_rating, find_preview_url,
+)
 
 
 class FakeResponse:
@@ -38,7 +40,8 @@ DEEZER_ALBUM = {
     "tracks": {
         "data": [
             {"id": 1, "title": "One More Time", "duration": 320, "track_position": 1,
-             "disk_number": 1, "artist": {"name": "Daft Punk"}, "isrc": "GBDUW0000053"},
+             "disk_number": 1, "artist": {"name": "Daft Punk"}, "isrc": "GBDUW0000053",
+             "preview": "https://cdnt-preview.dzcdn.net/one-more-time.mp3"},
             {"id": 2, "title": "Aerodynamic", "duration": 212, "track_position": 2,
              "disk_number": 1, "artist": {"name": "Daft Punk"}, "isrc": "GBDUW0000054"},
         ]
@@ -99,6 +102,8 @@ def test_fetch_album_tracks(fake_network):
     assert t1.track_number_padded == "01"
     assert t1.genre == "Electro"
     assert t1.isrc == "GBDUW0000053"
+    assert t1.preview_url == "https://cdnt-preview.dzcdn.net/one-more-time.mp3"
+    assert full_album.tracks[1].preview_url is None
 
 
 def test_search_albums_adds_star_rating_from_deezer_fans(fake_network):
@@ -135,3 +140,23 @@ def test_rating_missing_when_album_lookup_fails(monkeypatch):
     first = search_albums("Discovery", limit=5)[0]
     assert first.popularity is None
     assert first.rating is None
+
+
+def test_find_preview_url_by_isrc_then_by_search(monkeypatch):
+    calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append(url)
+        if url == "https://api.deezer.com/track/isrc:GOOD":
+            return FakeResponse({"preview": "https://cdn/isrc.mp3"})
+        if url.startswith("https://api.deezer.com/track/isrc:"):
+            return FakeResponse({"error": {"code": 800}})
+        if url == "https://api.deezer.com/search/track":
+            assert params["q"] == 'artist:"Daft Punk" track:"Aerodynamic"'
+            return FakeResponse({"data": [{"preview": ""}, {"preview": "https://cdn/search.mp3"}]})
+        raise AssertionError(url)
+
+    monkeypatch.setattr(album_search.requests, "get", fake_get)
+    assert find_preview_url("Daft Punk", "One More Time", "GOOD") == "https://cdn/isrc.mp3"
+    assert find_preview_url("Daft Punk", "Aerodynamic", "BAD") == "https://cdn/search.mp3"
+    assert find_preview_url("", "", "") is None

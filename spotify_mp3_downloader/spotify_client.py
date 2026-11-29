@@ -55,6 +55,7 @@ class SpotifyTrack:
     playlist_name: str = "Spotify"
     genre: Optional[str] = None
     disc_total: int = 1
+    preview_url: Optional[str] = None  # Extrait audio de 30 s (Deezer, iTunes ou Spotify)
 
     @classmethod
     def from_spotify_dict(cls, item: Dict[str, Any], playlist_name: str = "Spotify") -> "SpotifyTrack":
@@ -113,6 +114,7 @@ class SpotifyTrack:
             isrc=isrc,
             cover_url=cover_url,
             spotify_url=spotify_url,
+            preview_url=track_data.get("preview_url"),
             playlist_name=playlist_name,
         )
 
@@ -381,7 +383,8 @@ class SpotifyManager:
                 duration_str=dur_str,
                 cover_url=cover_url,
                 spotify_url=f"https://open.spotify.com/track/{item_id}",
-                playlist_name="Titre Spotify"
+                playlist_name="Titre Spotify",
+                preview_url=(entity.get("audioPreview") or {}).get("url"),
             )
             return SpotifyPlaylist(
                 id=item_id,
@@ -438,7 +441,8 @@ class SpotifyManager:
                 duration_str=dur_str,
                 cover_url=t_cover,
                 spotify_url=f"https://open.spotify.com/track/{t_id}",
-                playlist_name=name
+                playlist_name=name,
+                preview_url=(item.get("audioPreview") or {}).get("url"),
             )
             tracks.append(track_obj)
 

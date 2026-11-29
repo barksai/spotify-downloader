@@ -10,6 +10,9 @@ Fonctionne soit en **serveur web auto-hébergé sous Docker / Portainer (Debian)
 
 - **🔍 Recherche d'albums intégrée (Deezer & iTunes)** : 100% gratuit, aucun compte Spotify Premium ni clé API requis pour rechercher et télécharger un album complet en 1 clic.
 - **⭐ Notation sur 5 étoiles** : chaque album recherché affiche une note de popularité (demi-étoiles) calculée à partir du nombre de fans Deezer, sur une échelle logarithmique (10 fans = 1★, 1 000 = 3★, 100 000+ = 5★). Les albums issus d'iTunes n'ont pas de donnée de popularité et ne sont pas notés.
+- **▶ Écoute intégrée avant téléchargement** : bouton « Écouter » sur chaque album et ▶ sur chaque piste de la fenêtre « Explorer » pour enchaîner des extraits de 30 s (Deezer, iTunes ou Spotify) dans le lecteur. Si un extrait manque ou a expiré, il est retrouvé à la demande via Deezer (ISRC, sinon artiste + titre).
+- **⚠️ Détection des doublons** : la recherche compare l'artiste et l'album aux dossiers déjà présents dans la bibliothèque (1er niveau = artiste, 2e niveau = album ; casse, accents, ponctuation, « The » et mentions entre parenthèses ignorés). Un badge signale un artiste déjà présent, ou un album probablement déjà téléchargé.
+- **🌳 Lecteur serveur en arborescence** : seuls les dossiers artistes s'affichent d'abord ; un clic déploie leurs albums, puis les titres. Filtre par artiste/album et lecture d'un artiste, d'un album ou d'un titre.
 - **🔗 Support des URLs Spotify** : Collez n'importe quel lien d'album, de playlist ou de titre Spotify.
 - **⚡ Moteur d'acquisition** : Recherche par code **ISRC** puis par titre/artiste sur YouTube via `yt-dlp` (avec contrôle de la durée pour écarter remix et lives), puis encodage MP3 via `FFmpeg`.
 - **🏷️ Tagging ID3v2.3 complet (`mutagen`)** : titre, artiste(s), artiste de l'album (TPE2), album, année/date, piste/disque, genre, ISRC, pochette HD intégrée + `cover.jpg` / `folder.jpg`.

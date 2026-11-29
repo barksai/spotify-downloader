@@ -462,35 +462,156 @@ main {
    Bibliothèque & Lecteur Audio
    ========================================================================== */
 
-.library-album-card {
+.library-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.library-toolbar .search-input {
+    flex: 1;
+    min-width: 200px;
+}
+
+/* Arborescence : Artiste > Album > Titres */
+.tree-artist {
     background-color: var(--bg-surface);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
-    margin-bottom: 16px;
+    margin-bottom: 8px;
     overflow: hidden;
 }
 
-.library-album-header {
-    padding: 14px 18px;
-    background-color: rgba(255,255,255,0.02);
-    border-bottom: 1px solid var(--border-color);
+.tree-row {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    flex-wrap: wrap;
     gap: 10px;
+    padding: 12px 14px;
+    cursor: pointer;
+    user-select: none;
 }
 
-.library-track-row {
+.tree-row:hover,
+.tree-row:focus-visible {
+    background-color: var(--bg-card-hover);
+    outline: none;
+}
+
+.tree-row-artist .tree-label {
+    font-weight: 700;
+    font-size: 1rem;
+}
+
+.tree-row-album {
+    padding-left: 34px;
+    border-top: 1px solid rgba(255,255,255,0.04);
+}
+
+.tree-row-album .tree-label {
+    font-weight: 600;
+    font-size: 0.92rem;
+}
+
+.tree-chevron {
+    width: 14px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.tree-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tree-meta {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.tree-row .tree-play {
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    flex-shrink: 0;
+}
+
+.tree-track {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 18px;
-    border-bottom: 1px solid rgba(255,255,255,0.04);
+    gap: 10px;
+    padding: 8px 14px 8px 58px;
+    border-top: 1px solid rgba(255,255,255,0.04);
 }
 
-.library-track-row:last-child {
-    border-bottom: none;
+.tree-artist > .tree-children > .tree-track {
+    padding-left: 34px;
+}
+
+.tree-track-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.88rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tree-track .tree-play-track {
+    padding: 4px 11px;
+    font-size: 0.78rem;
+    flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+    .tree-row-artist .tree-meta { display: none; }
+    .tree-row-album { padding-left: 24px; }
+    .tree-track { padding-left: 38px; }
+}
+
+/* Avertissement de doublon dans la recherche */
+.library-badge {
+    display: inline-block;
+    margin: -2px 0 8px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.library-badge-artist {
+    background: rgba(59, 130, 246, 0.15);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
+.library-badge-album {
+    background: rgba(245, 158, 11, 0.15);
+    color: var(--warning);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+}
+
+.modal-library-warning {
+    padding: 10px 20px;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.1);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.modal-library-warning.is-album {
+    color: var(--warning);
+    background: rgba(245, 158, 11, 0.1);
 }
 
 .player-bar {

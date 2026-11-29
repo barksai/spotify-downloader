@@ -24,6 +24,8 @@ let eventSource = null;
 // État du lecteur audio streaming
 let currentPlaylist = [];
 let currentTrackIndex = 0;
+let currentAlbumName = "";
+const albumCache = new Map();
 
 document.addEventListener("DOMContentLoaded", () => {
     initTabs();
@@ -41,6 +43,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const audioEl = document.getElementById("audio-element");
     audioEl.addEventListener("ended", () => {
         playNextTrack();
+    });
+    // Les liens d'extraits Deezer expirent : on en redemande un frais une seule fois
+    audioEl.addEventListener("error", () => {
+        const track = currentPlaylist[currentTrackIndex];
+        if (track && track.preview && !track.previewRetried) {
+            track.previewRetried = true;
+            track.preview_url = null;
+            loadAndPlayCurrentTrack();
+        }
     });
 });
 
@@ -178,7 +189,9 @@ function renderCards(items) {
                 <div class="album-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
                 <div class="album-artist">${escapeHtml(item.owner)} • ${item.total_tracks} titres</div>
                 ${renderStars(item.rating, item.popularity)}
+                ${renderLibraryBadge(item.library)}
                 <div class="album-actions">
+                    <button class="btn-secondary btn-listen" title="Écouter les extraits de 30 s">▶ Écouter</button>
                     <button class="btn-secondary btn-explore">🔍 Explorer</button>
                     <button class="btn-primary btn-download" style="padding: 6px 14px; font-size: 0.85rem;">⬇ Télécharger sur le serveur</button>
                 </div>
@@ -187,12 +200,33 @@ function renderCards(items) {
 
         const btnExplore = card.querySelector(".btn-explore");
         const btnDownload = card.querySelector(".btn-download");
+        const btnListen = card.querySelector(".btn-listen");
 
+        btnListen.addEventListener("click", () => listenToItem(item, btnListen));
         btnExplore.addEventListener("click", () => exploreItem(item, btnExplore));
         btnDownload.addEventListener("click", () => downloadFullItem(item, btnDownload));
 
         grid.appendChild(card);
     });
+}
+
+// Avertissement de doublon : dossier de l'artiste (et éventuellement de l'album) déjà présent
+function renderLibraryBadge(lib) {
+    if (!lib || !lib.artist_folder) return "";
+    if (lib.album_folder) {
+        const label = `Déjà dans la bibliothèque : ${lib.album_folder} (${lib.album_track_count} titre(s))`;
+        return `<div class="library-badge library-badge-album" title="${escapeHtml(label)}">⚠️ Album déjà présent (${lib.album_track_count} titre(s))</div>`;
+    }
+    const label = `Le dossier « ${lib.artist_folder} » existe déjà (${lib.artist_album_count} album(s))`;
+    return `<div class="library-badge library-badge-artist" title="${escapeHtml(label)}">📁 Artiste déjà présent (${lib.artist_album_count} album(s))</div>`;
+}
+
+function libraryWarningText(lib) {
+    if (!lib || !lib.artist_folder) return "";
+    if (lib.album_folder) {
+        return `⚠️ Doublon probable : cet album existe déjà dans « ${lib.album_folder} » (${lib.album_track_count} titre(s)).`;
+    }
+    return `📁 Le dossier de l'artiste « ${lib.artist_folder} » existe déjà (${lib.artist_album_count} album(s)) : vérifiez que cet album n'y est pas sous un autre nom.`;
 }
 
 // ==========================================================================
@@ -209,12 +243,7 @@ async function exploreItem(item, triggerBtn) {
 
     if (!albumData.tracks || albumData.tracks.length === 0) {
         try {
-            const resp = await fetch(`/api/album/${encodeURIComponent(item.id)}?name=${encodeURIComponent(item.name)}&artist=${encodeURIComponent(item.owner)}&cover_url=${encodeURIComponent(item.cover_url || '')}`);
-            if (!resp.ok) {
-                const err = await resp.json();
-                throw new Error(formatDetail(err.detail) || "Erreur HTTP " + resp.status);
-            }
-            albumData = await resp.json();
+            albumData = await fetchAlbumDetails(item);
         } catch (e) {
             alert("Impossible de charger les pistes de l'album : " + e.message);
             if (triggerBtn) {
@@ -230,8 +259,55 @@ async function exploreItem(item, triggerBtn) {
         triggerBtn.textContent = "🔍 Explorer";
     }
 
+    if (!albumData.library && item.library) albumData.library = item.library;
     currentModalAlbum = albumData;
     openModal(albumData);
+}
+
+async function fetchAlbumDetails(item) {
+    if (albumCache.has(item.id)) return albumCache.get(item.id);
+    const resp = await fetch(`/api/album/${encodeURIComponent(item.id)}?name=${encodeURIComponent(item.name)}&artist=${encodeURIComponent(item.owner)}&cover_url=${encodeURIComponent(item.cover_url || '')}`);
+    if (!resp.ok) {
+        const err = await resp.json();
+        throw new Error(formatDetail(err.detail) || "Erreur HTTP " + resp.status);
+    }
+    const data = await resp.json();
+    albumCache.set(item.id, data);
+    return data;
+}
+
+// Écoute intégrée : extraits de 30 s enchaînés dans le lecteur
+function previewTracksOf(album) {
+    return (album.tracks || []).map(t => ({
+        title: `${t.artist} - ${t.title}`,
+        preview_url: t.preview_url || null,
+        preview: { artist: t.artist, title: t.title, isrc: t.isrc || "" },
+    }));
+}
+
+async function listenToItem(item, triggerBtn) {
+    let album = item;
+    if (!album.tracks || album.tracks.length === 0) {
+        if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "⏳"; }
+        try {
+            album = await fetchAlbumDetails(item);
+        } catch (e) {
+            alert("Impossible de charger les pistes de l'album : " + e.message);
+            return;
+        } finally {
+            if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = "▶ Écouter"; }
+        }
+    }
+    if (!album.tracks || album.tracks.length === 0) {
+        alert("Aucun morceau trouvé pour cet album.");
+        return;
+    }
+    playTrackFromAlbum(previewTracksOf(album), 0, `Extraits • ${album.name}`);
+}
+
+function previewModalTrack(index) {
+    if (!currentModalAlbum) return;
+    playTrackFromAlbum(previewTracksOf(currentModalAlbum), index, `Extraits • ${currentModalAlbum.name}`);
 }
 
 async function downloadFullItem(item, triggerBtn) {
@@ -244,12 +320,7 @@ async function downloadFullItem(item, triggerBtn) {
 
     if (!tracks || tracks.length === 0) {
         try {
-            const resp = await fetch(`/api/album/${encodeURIComponent(item.id)}?name=${encodeURIComponent(item.name)}&artist=${encodeURIComponent(item.owner)}&cover_url=${encodeURIComponent(item.cover_url || '')}`);
-            if (!resp.ok) {
-                const err = await resp.json();
-                throw new Error(formatDetail(err.detail) || "Erreur HTTP " + resp.status);
-            }
-            const data = await resp.json();
+            const data = await fetchAlbumDetails(item);
             tracks = data.tracks;
         } catch (e) {
             alert("Erreur lors de la récupération des pistes : " + e.message);
@@ -304,10 +375,16 @@ function openModal(album) {
     document.getElementById("modal-album-title").textContent = album.name;
     document.getElementById("modal-album-sub").textContent = `${album.owner} • ${album.tracks.length} titres`;
 
+    const warn = document.getElementById("modal-library-warning");
+    const warnText = libraryWarningText(album.library);
+    warn.textContent = warnText;
+    warn.style.display = warnText ? "block" : "none";
+    warn.classList.toggle("is-album", !!(album.library && album.library.album_folder));
+
     const tracklist = document.getElementById("modal-tracklist");
     tracklist.innerHTML = "";
 
-    album.tracks.forEach(t => {
+    album.tracks.forEach((t, idx) => {
         const row = document.createElement("div");
         row.className = "track-select-row";
         row.innerHTML = `
@@ -317,7 +394,9 @@ function openModal(album) {
                 ${escapeHtml(t.artist)} - ${escapeHtml(t.title)}
             </label>
             <span style="color: var(--text-muted); font-size: 0.8rem;">${t.duration_str}</span>
+            <button class="btn-secondary btn-preview" title="Écouter un extrait de 30 s" style="padding: 3px 9px; font-size: 0.8rem;">▶</button>
         `;
+        row.querySelector(".btn-preview").addEventListener("click", () => previewModalTrack(idx));
         tracklist.appendChild(row);
     });
 
@@ -516,6 +595,33 @@ async function controlQueue(action) {
 // Lecteur Audio Streaming & Bibliothèque Serveur
 // ==========================================================================
 
+// Regroupe les dossiers scannés en arborescence : Artiste (1er niveau) > Album > Titres
+function buildLibraryTree(albums) {
+    const artists = new Map();
+    albums.forEach(alb => {
+        const parts = alb.rel_folder === "." ? [] : alb.rel_folder.split("/");
+        const artistName = parts.length ? parts[0] : "Musique (racine)";
+        const albumName = parts.length > 1 ? parts.slice(1).join(" / ") : null;
+        if (!artists.has(artistName)) {
+            artists.set(artistName, { name: artistName, albums: [], looseTracks: [], trackCount: 0 });
+        }
+        const artist = artists.get(artistName);
+        artist.trackCount += alb.tracks.length;
+        if (albumName) artist.albums.push({ name: albumName, tracks: alb.tracks });
+        else artist.looseTracks.push(...alb.tracks);
+    });
+    const collator = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
+    const list = Array.from(artists.values()).sort((a, b) => collator.compare(a.name, b.name));
+    list.forEach(a => a.albums.sort((x, y) => collator.compare(x.name, y.name)));
+    return list;
+}
+
+function allArtistTracks(artist) {
+    return artist.albums.flatMap(a => a.tracks).concat(artist.looseTracks);
+}
+
+let libraryTree = [];
+
 async function loadServerLibrary() {
     const container = document.getElementById("library-container");
     container.innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);">Chargement de la bibliothèque...</div>';
@@ -530,68 +636,130 @@ async function loadServerLibrary() {
         }
 
         if (!data.albums || data.albums.length === 0) {
+            libraryTree = [];
             container.innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);">Aucun fichier MP3 trouvé dans le dossier du serveur.</div>';
             return;
         }
 
-        container.innerHTML = "";
-        data.albums.forEach(alb => {
-            const card = document.createElement("div");
-            card.className = "library-album-card";
-
-            let tracksHtml = "";
-            alb.tracks.forEach((tr, trIdx) => {
-                tracksHtml += `
-                    <div class="library-track-row">
-                        <span style="font-size: 0.9rem; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px;">
-                            🎵 ${escapeHtml(tr.title || tr.filename)} <span style="font-size: 0.75rem; color: var(--text-muted);">(${tr.size_mb} Mo)</span>
-                        </span>
-                        <div>
-                            <button class="btn-primary btn-play-single" data-index="${trIdx}" style="padding: 5px 12px; font-size: 0.8rem;">▶ Écouter</button>
-                        </div>
-                    </div>
-                `;
-            });
-
-            card.innerHTML = `
-                <div class="library-album-header">
-                    <div>
-                        <div style="font-weight: 700; font-size: 1.05rem;">📁 ${escapeHtml(alb.folder_name)}</div>
-                        <div style="font-size: 0.8rem; color: var(--text-muted);">${alb.track_count} morceau(x) sur le serveur</div>
-                    </div>
-                    <div>
-                        <button class="btn-secondary btn-play-all" style="padding: 6px 14px; font-size: 0.85rem;">
-                            ▶ Écouter tout l'album
-                        </button>
-                    </div>
-                </div>
-                <div>${tracksHtml}</div>
-            `;
-
-            const playAllBtn = card.querySelector(".btn-play-all");
-            if (playAllBtn) {
-                playAllBtn.addEventListener("click", () => playTrackFromAlbum(alb.tracks, 0, alb.folder_name));
-            }
-
-            card.querySelectorAll(".btn-play-single").forEach(btn => {
-                const idx = parseInt(btn.dataset.index) || 0;
-                btn.addEventListener("click", () => playTrackFromAlbum(alb.tracks, idx, alb.folder_name));
-            });
-
-            container.appendChild(card);
-        });
+        libraryTree = buildLibraryTree(data.albums);
+        renderLibraryTree();
     } catch (e) {
-        container.innerHTML = `<div style="text-align: center; padding: 40px; color: #ef5350;">Erreur de chargement: ${e.message}</div>`;
+        container.innerHTML = `<div style="text-align: center; padding: 40px; color: #ef5350;">Erreur de chargement: ${escapeHtml(e.message)}</div>`;
     }
+}
+
+function renderLibraryTree() {
+    const container = document.getElementById("library-container");
+    const filterEl = document.getElementById("library-filter");
+    const filter = (filterEl ? filterEl.value : "").trim().toLocaleLowerCase("fr");
+    const artists = filter
+        ? libraryTree.filter(a => a.name.toLocaleLowerCase("fr").includes(filter)
+            || a.albums.some(al => al.name.toLocaleLowerCase("fr").includes(filter)))
+        : libraryTree;
+
+    const summary = document.getElementById("library-summary");
+    if (summary) {
+        const albumCount = libraryTree.reduce((n, a) => n + a.albums.length, 0);
+        const trackCount = libraryTree.reduce((n, a) => n + a.trackCount, 0);
+        summary.textContent = `${libraryTree.length} artiste(s) • ${albumCount} album(s) • ${trackCount} titre(s)`;
+    }
+
+    container.innerHTML = "";
+    if (artists.length === 0) {
+        container.innerHTML = '<div style="text-align: center; padding: 30px; color: var(--text-muted);">Aucun artiste ne correspond au filtre.</div>';
+        return;
+    }
+
+    artists.forEach(artist => {
+        const node = document.createElement("div");
+        node.className = "tree-artist";
+        const albumsLabel = artist.albums.length ? `${artist.albums.length} album(s) • ` : "";
+        node.innerHTML = `
+            <div class="tree-row tree-row-artist" role="button" tabindex="0" aria-expanded="false">
+                <span class="tree-chevron">▸</span>
+                <span class="tree-label">📁 ${escapeHtml(artist.name)}</span>
+                <span class="tree-meta">${albumsLabel}${artist.trackCount} titre(s)</span>
+                <button class="btn-secondary tree-play" title="Écouter tout l'artiste">▶</button>
+            </div>
+            <div class="tree-children" hidden></div>
+        `;
+        const row = node.querySelector(".tree-row");
+        const children = node.querySelector(".tree-children");
+        node.querySelector(".tree-play").addEventListener("click", (e) => {
+            e.stopPropagation();
+            playTrackFromAlbum(allArtistTracks(artist), 0, artist.name);
+        });
+        bindToggle(row, children, () => renderArtistChildren(artist, children));
+        container.appendChild(node);
+    });
+}
+
+// Déploie / replie un nœud ; le contenu n'est construit qu'à la première ouverture
+function bindToggle(row, children, build) {
+    let built = false;
+    const toggle = () => {
+        const open = children.hidden;
+        if (open && !built) { build(); built = true; }
+        children.hidden = !open;
+        row.setAttribute("aria-expanded", String(open));
+        row.querySelector(".tree-chevron").textContent = open ? "▾" : "▸";
+    };
+    row.addEventListener("click", toggle);
+    row.addEventListener("keydown", (e) => {
+        if (e.target === row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); }
+    });
+}
+
+function renderArtistChildren(artist, container) {
+    artist.albums.forEach(album => {
+        const node = document.createElement("div");
+        node.className = "tree-album";
+        node.innerHTML = `
+            <div class="tree-row tree-row-album" role="button" tabindex="0" aria-expanded="false">
+                <span class="tree-chevron">▸</span>
+                <span class="tree-label">💿 ${escapeHtml(album.name)}</span>
+                <span class="tree-meta">${album.tracks.length} titre(s)</span>
+                <button class="btn-secondary tree-play" title="Écouter l'album">▶</button>
+            </div>
+            <div class="tree-children" hidden></div>
+        `;
+        const row = node.querySelector(".tree-row");
+        const children = node.querySelector(".tree-children");
+        const label = `${artist.name} • ${album.name}`;
+        node.querySelector(".tree-play").addEventListener("click", (e) => {
+            e.stopPropagation();
+            playTrackFromAlbum(album.tracks, 0, label);
+        });
+        bindToggle(row, children, () => renderTrackRows(album.tracks, children, label));
+        container.appendChild(node);
+    });
+    if (artist.looseTracks.length) {
+        renderTrackRows(artist.looseTracks, container, artist.name);
+    }
+}
+
+function renderTrackRows(tracks, container, label) {
+    tracks.forEach((tr, idx) => {
+        const row = document.createElement("div");
+        row.className = "tree-track";
+        row.innerHTML = `
+            <span class="tree-track-title">🎵 ${escapeHtml(tr.title || tr.filename)}
+                <span class="tree-meta">(${tr.size_mb} Mo)</span></span>
+            <button class="btn-primary tree-play-track">▶ Écouter</button>
+        `;
+        row.querySelector(".tree-play-track").addEventListener("click", () => playTrackFromAlbum(tracks, idx, label));
+        container.appendChild(row);
+    });
 }
 
 function playTrackFromAlbum(tracks, index, albumName) {
     currentPlaylist = tracks;
     currentTrackIndex = index;
-    loadAndPlayCurrentTrack(albumName);
+    currentAlbumName = albumName || "";
+    loadAndPlayCurrentTrack();
 }
 
-function loadAndPlayCurrentTrack(albumName) {
+async function loadAndPlayCurrentTrack() {
     if (!currentPlaylist || currentPlaylist.length === 0) return;
     if (currentTrackIndex < 0) currentTrackIndex = 0;
     if (currentTrackIndex >= currentPlaylist.length) currentTrackIndex = currentPlaylist.length - 1;
@@ -603,10 +771,38 @@ function loadAndPlayCurrentTrack(albumName) {
     const subEl = document.getElementById("player-sub");
 
     titleEl.textContent = track.title || track.filename;
-    subEl.textContent = `${albumName || "Album"} (${currentTrackIndex + 1} / ${currentPlaylist.length})`;
-
-    audioEl.src = `/api/stream?path=${encodeURIComponent(track.rel_path)}`;
+    subEl.textContent = `${currentAlbumName || "Album"} (${currentTrackIndex + 1} / ${currentPlaylist.length})`;
     playerBar.style.display = "flex";
+
+    let src;
+    if (track.rel_path) {
+        src = `/api/stream?path=${encodeURIComponent(track.rel_path)}`;
+    } else {
+        // Extrait de 30 s : lien fourni par la recherche, sinon retrouvé à la demande
+        src = track.preview_url;
+        if (!src) {
+            const wanted = currentTrackIndex;
+            subEl.textContent = "⏳ Recherche de l'extrait...";
+            try {
+                const p = new URLSearchParams(track.preview);
+                const resp = await fetch(`/api/preview?${p.toString()}`);
+                if (resp.ok) src = track.preview_url = (await resp.json()).preview_url;
+            } catch (e) {
+                console.error("Preview error:", e);
+            }
+            if (wanted !== currentTrackIndex || currentPlaylist[wanted] !== track) return;
+            if (!src) {
+                subEl.textContent = "Aucun extrait disponible pour ce titre";
+                if (currentTrackIndex < currentPlaylist.length - 1) setTimeout(() => {
+                    if (currentPlaylist[wanted] === track && currentTrackIndex === wanted) playNextTrack();
+                }, 1500);
+                return;
+            }
+            subEl.textContent = `${currentAlbumName || "Album"} (${currentTrackIndex + 1} / ${currentPlaylist.length})`;
+        }
+    }
+
+    audioEl.src = src;
     audioEl.play().catch(console.error);
 }
 
